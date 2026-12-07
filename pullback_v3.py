@@ -5,7 +5,12 @@ Universe : US S&P500 top large-caps + KR KOSPI200 top large-caps
 Signal   : growth gate (ratio250 >= 0.70 AND MA200 rising) +
            touch (close just crossed above MA200 and within 0~+5% band) OR
            reclaim (close crossed above MA200 from below)
-Exit     : -10% hard stop OR 252-day time exit
+Exit     : configurable via exit_policy parameter (default: "base")
+           base    : -10% hard stop OR 365-calendar-day time exit
+           trail15 : trailing -15% from peak + 365-day cap
+           trail20 : trailing -20% from peak + 365-day cap
+           trail25 : trailing -25% from peak + 365-day cap
+           scaleout: -10% stop, +30% scale-out (1/2), remainder -10%/365d
 Cooldown : 30 trading days between signals for same ticker
 """
 from __future__ import annotations
@@ -44,7 +49,10 @@ MA_SLOPE_DAYS = 20
 TOUCH_BAND  = 0.05   # 0~5% above MA200
 COOLDOWN    = 30     # trading days
 STOP_LOSS   = -0.10
-MAX_HOLD    = 252    # trading days
+MAX_HOLD_DAYS = 365  # calendar days (first trading day >= entry + 365d)
+
+EXIT_POLICIES = ("base", "trail15", "trail20", "trail25", "scaleout")
+_TRAIL_PCT = {"trail15": 0.15, "trail20": 0.20, "trail25": 0.25}
 
 US_UNIVERSE_SIZE = 80
 KR_UNIVERSE_SIZE = 90
@@ -190,12 +198,69 @@ def compute_signals(ticker: str, df: pd.DataFrame) -> pd.DataFrame:
 # 4. Backtest
 # ---------------------------------------------------------------------------
 
+def _check_exit(
+    close: float,
+    date: pd.Timestamp,
+    pos: dict,
+    cal_days: int,
+    policy: str,
+) -> tuple[str | None, float]:
+    """Return (exit_type, effective_pnl) or (None, 0) if no exit yet."""
+    entry_price = pos["entry_price"]
+    pnl = close / entry_price - 1
+    cap_hit = cal_days >= MAX_HOLD_DAYS
+
+    if policy == "base":
+        if pnl <= STOP_LOSS:
+            return "stop_loss", pnl
+        if cap_hit:
+            return "hold_12m", pnl
+
+    elif policy in _TRAIL_PCT:
+        t = _TRAIL_PCT[policy]
+        peak = pos.get("peak", entry_price)
+        if close > peak:
+            pos["peak"] = close
+            peak = close
+        if close <= peak * (1 - t):
+            return "trail_stop", pnl
+        if cap_hit:
+            return "hold_12m", pnl
+
+    elif policy == "scaleout":
+        # first check stop
+        if pnl <= STOP_LOSS:
+            return "stop_loss", pnl
+        # scale-out at +30%: realized PnL = 0.5 * pnl_now + 0.5 * (future exit or pnl_now)
+        # the future exit simulation happens inline in run_backtest; mark as triggered here
+        if pnl >= 0.30 and not pos.get("scaled"):
+            pos["scaled"] = True
+            pos["scale_pnl"] = pnl
+            return None, 0  # keep position open; remainder tracked
+        if pos.get("scaled"):
+            if pnl <= STOP_LOSS or cap_hit:
+                scale_pnl = pos["scale_pnl"]
+                total = 0.5 * scale_pnl + 0.5 * pnl
+                return "scaleout", total
+        if cap_hit and not pos.get("scaled"):
+            return "hold_12m", pnl
+
+    return None, 0
+
+
 def run_backtest(
     data: dict[str, pd.DataFrame],
     start: str = BACKTEST_START,
     end: str = BACKTEST_END,
+    exit_policy: str = "base",
 ) -> dict:
-    """Run touch/reclaim backtest over all tickers."""
+    """Run touch/reclaim backtest over all tickers.
+
+    exit_policy: one of EXIT_POLICIES ("base", "trail15", "trail20", "trail25", "scaleout")
+    """
+    if exit_policy not in EXIT_POLICIES:
+        raise ValueError(f"exit_policy must be one of {EXIT_POLICIES}")
+
     start_dt = pd.Timestamp(start)
     end_dt   = pd.Timestamp(end)
 
@@ -221,18 +286,16 @@ def run_backtest(
 
             # --- Touch stream exit ---
             if open_touch is not None:
-                days_held = i - open_touch["entry_i"]
-                pnl_pct   = close / open_touch["entry_price"] - 1
-                exit_type = None
-                if pnl_pct <= STOP_LOSS:
-                    exit_type = "stop_loss"
-                elif days_held >= MAX_HOLD:
-                    exit_type = "hold_12m"
+                cal_days = (date - open_touch["entry_date"]).days
+                exit_type, eff_pnl = _check_exit(close, date, open_touch, cal_days, exit_policy)
                 if exit_type:
+                    pnl_pct = close / open_touch["entry_price"] - 1
                     trades_touch.append({
-                        **open_touch,
+                        **{k: v for k, v in open_touch.items()
+                           if k not in ("entry_i", "peak", "scaled", "scale_pnl")},
                         "exit_date": date, "exit_price": close,
-                        "pnl_pct": pnl_pct, "days_held": days_held,
+                        "pnl_pct": eff_pnl if exit_type == "scaleout" else pnl_pct,
+                        "days_held": cal_days,
                         "exit_type": exit_type,
                     })
                     open_touch = None
@@ -240,18 +303,16 @@ def run_backtest(
 
             # --- Reclaim stream exit ---
             if open_reclaim is not None:
-                days_held = i - open_reclaim["entry_i"]
-                pnl_pct   = close / open_reclaim["entry_price"] - 1
-                exit_type = None
-                if pnl_pct <= STOP_LOSS:
-                    exit_type = "stop_loss"
-                elif days_held >= MAX_HOLD:
-                    exit_type = "hold_12m"
+                cal_days = (date - open_reclaim["entry_date"]).days
+                exit_type, eff_pnl = _check_exit(close, date, open_reclaim, cal_days, exit_policy)
                 if exit_type:
+                    pnl_pct = close / open_reclaim["entry_price"] - 1
                     trades_reclaim.append({
-                        **open_reclaim,
+                        **{k: v for k, v in open_reclaim.items()
+                           if k not in ("entry_i", "peak", "scaled", "scale_pnl")},
                         "exit_date": date, "exit_price": close,
-                        "pnl_pct": pnl_pct, "days_held": days_held,
+                        "pnl_pct": eff_pnl if exit_type == "scaleout" else pnl_pct,
+                        "days_held": cal_days,
                         "exit_type": exit_type,
                     })
                     open_reclaim = None
@@ -273,7 +334,7 @@ def run_backtest(
                 }
                 last_reclaim_idx = i
 
-    return {"touch": trades_touch, "reclaim": trades_reclaim}
+    return {"touch": trades_touch, "reclaim": trades_reclaim, "exit_policy": exit_policy}
 
 
 def summarize(trades: list[dict], label: str) -> dict:
@@ -441,7 +502,16 @@ def clean_corrupted_us_cache(tickers: list[str]) -> int:
 # ---------------------------------------------------------------------------
 
 def main():
-    log.info("=== pullback_v3: B-axis pullback strategy ===")
+    import argparse
+    parser = argparse.ArgumentParser(description="pullback_v3: B-axis pullback strategy")
+    parser.add_argument(
+        "--exit-policy", default="base", choices=EXIT_POLICIES,
+        help="Exit policy preset (default: base)"
+    )
+    args = parser.parse_args()
+    exit_policy = args.exit_policy
+
+    log.info(f"=== pullback_v3: B-axis pullback strategy [exit_policy={exit_policy}] ===")
 
     us_tickers = get_us_universe()
     kr_tickers = get_kr_universe()
@@ -455,8 +525,8 @@ def main():
     log.info("Downloading price data...")
     data = download_universe(all_tickers)
 
-    log.info(f"Running backtest {BACKTEST_START} ~ {BACKTEST_END}...")
-    bt = run_backtest(data)
+    log.info(f"Running backtest {BACKTEST_START} ~ {BACKTEST_END} [exit_policy={exit_policy}]...")
+    bt = run_backtest(data, exit_policy=exit_policy)
 
     touch_summary   = summarize(bt["touch"],   "touch")
     reclaim_summary = summarize(bt["reclaim"], "reclaim")
@@ -479,6 +549,7 @@ def main():
     results = {
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "backtest_period": f"{BACKTEST_START} ~ {BACKTEST_END}",
+        "exit_policy": exit_policy,
         "universe": {"us": len(us_tickers), "kr": len(kr_tickers), "downloaded": len(data)},
         "touch": touch_summary,
         "reclaim": reclaim_summary,
