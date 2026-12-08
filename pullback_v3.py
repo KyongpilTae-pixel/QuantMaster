@@ -10,7 +10,10 @@ Exit     : configurable via exit_policy parameter (default: "base")
            trail15 : trailing -15% from peak + 365-day cap
            trail20 : trailing -20% from peak + 365-day cap
            trail25 : trailing -25% from peak + 365-day cap
-           scaleout: -10% stop, +30% scale-out (1/2), remainder -10%/365d
+           NOTE: a "scaleout" (+30% half-realize, remainder -10%/365d) variant was
+           cross-validated but is intentionally NOT implemented — per cloud-068 /
+           user decision (avg return below trailing). Kept as a documentation
+           reference only; see reports/ and local-067 cross-validation.
 Cooldown : 30 trading days between signals for same ticker
 """
 from __future__ import annotations
@@ -51,7 +54,7 @@ COOLDOWN    = 30     # trading days
 STOP_LOSS   = -0.10
 MAX_HOLD_DAYS = 365  # calendar days (first trading day >= entry + 365d)
 
-EXIT_POLICIES = ("base", "trail15", "trail20", "trail25", "scaleout")
+EXIT_POLICIES = ("base", "trail15", "trail20", "trail25")
 _TRAIL_PCT = {"trail15": 0.15, "trail20": 0.20, "trail25": 0.25}
 
 US_UNIVERSE_SIZE = 80
@@ -227,23 +230,9 @@ def _check_exit(
         if cap_hit:
             return "hold_12m", pnl
 
-    elif policy == "scaleout":
-        # first check stop
-        if pnl <= STOP_LOSS:
-            return "stop_loss", pnl
-        # scale-out at +30%: realized PnL = 0.5 * pnl_now + 0.5 * (future exit or pnl_now)
-        # the future exit simulation happens inline in run_backtest; mark as triggered here
-        if pnl >= 0.30 and not pos.get("scaled"):
-            pos["scaled"] = True
-            pos["scale_pnl"] = pnl
-            return None, 0  # keep position open; remainder tracked
-        if pos.get("scaled"):
-            if pnl <= STOP_LOSS or cap_hit:
-                scale_pnl = pos["scale_pnl"]
-                total = 0.5 * scale_pnl + 0.5 * pnl
-                return "scaleout", total
-        if cap_hit and not pos.get("scaled"):
-            return "hold_12m", pnl
+    # NOTE: a "scaleout" policy (+30% half-realize, remainder -10%/365d) was
+    # cross-validated but is intentionally NOT implemented — cloud-068 / user
+    # decision (avg return below trailing). Documentation reference only.
 
     return None, 0
 
@@ -256,7 +245,7 @@ def run_backtest(
 ) -> dict:
     """Run touch/reclaim backtest over all tickers.
 
-    exit_policy: one of EXIT_POLICIES ("base", "trail15", "trail20", "trail25", "scaleout")
+    exit_policy: one of EXIT_POLICIES ("base", "trail15", "trail20", "trail25")
     """
     if exit_policy not in EXIT_POLICIES:
         raise ValueError(f"exit_policy must be one of {EXIT_POLICIES}")
@@ -287,14 +276,14 @@ def run_backtest(
             # --- Touch stream exit ---
             if open_touch is not None:
                 cal_days = (date - open_touch["entry_date"]).days
-                exit_type, eff_pnl = _check_exit(close, date, open_touch, cal_days, exit_policy)
+                exit_type, _ = _check_exit(close, date, open_touch, cal_days, exit_policy)
                 if exit_type:
                     pnl_pct = close / open_touch["entry_price"] - 1
                     trades_touch.append({
                         **{k: v for k, v in open_touch.items()
-                           if k not in ("entry_i", "peak", "scaled", "scale_pnl")},
+                           if k not in ("entry_i", "peak")},
                         "exit_date": date, "exit_price": close,
-                        "pnl_pct": eff_pnl if exit_type == "scaleout" else pnl_pct,
+                        "pnl_pct": pnl_pct,
                         "days_held": cal_days,
                         "exit_type": exit_type,
                     })
@@ -304,14 +293,14 @@ def run_backtest(
             # --- Reclaim stream exit ---
             if open_reclaim is not None:
                 cal_days = (date - open_reclaim["entry_date"]).days
-                exit_type, eff_pnl = _check_exit(close, date, open_reclaim, cal_days, exit_policy)
+                exit_type, _ = _check_exit(close, date, open_reclaim, cal_days, exit_policy)
                 if exit_type:
                     pnl_pct = close / open_reclaim["entry_price"] - 1
                     trades_reclaim.append({
                         **{k: v for k, v in open_reclaim.items()
-                           if k not in ("entry_i", "peak", "scaled", "scale_pnl")},
+                           if k not in ("entry_i", "peak")},
                         "exit_date": date, "exit_price": close,
-                        "pnl_pct": eff_pnl if exit_type == "scaleout" else pnl_pct,
+                        "pnl_pct": pnl_pct,
                         "days_held": cal_days,
                         "exit_type": exit_type,
                     })
