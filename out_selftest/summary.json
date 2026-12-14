@@ -1,0 +1,74 @@
+{
+  "config": {
+    "lookbacks": [
+      1,
+      3,
+      5,
+      10
+    ],
+    "main_lookback": 5,
+    "fwd_horizons": [
+      1,
+      2,
+      3,
+      5,
+      10,
+      20
+    ],
+    "main_fwd": 5,
+    "quantiles": 5,
+    "rebalance_days": 5,
+    "min_price": 1000.0,
+    "min_history_days": 60,
+    "liq_top_pct": 60.0,
+    "min_turnover": 0.0,
+    "round_trip_cost": 0.003,
+    "benchmark": "index",
+    "ann": 252
+  },
+  "n_dates": 900,
+  "n_tickers": 400,
+  "date_start": "2022-01-03",
+  "date_end": "2025-06-13",
+  "has_index": true,
+  "has_turnover": true,
+  "has_sector": true,
+  "main_ic": {
+    "ic_mean": 0.05223414404535042,
+    "ic_ir": 0.7872786230801846,
+    "t_stat": 10.173881966582778,
+    "pct_pos": 0.7604790419161677
+  },
+  "q_top_minus_bottom": 0.006342323835322967,
+  "portfolio_longonly": {
+    "cagr": -0.11553991535463937,
+    "vol": 0.17027231478231658,
+    "sharpe": -0.6358092121523213,
+    "sortino": -1.0142613310361195,
+    "mdd": -0.4672625650988088,
+    "calmar": -0.24726978787655915,
+    "hit": 0.4862932061978546,
+    "n_days": 839
+  },
+  "benchmark": {
+    "cagr": -0.13598641338380446,
+    "vol": 0.16729281764631806,
+    "sharpe": -0.7898959998947007,
+    "sortino": -1.282690239486389,
+    "mdd": -0.4672940065657978,
+    "calmar": -0.29100825491682564,
+    "hit": 0.466030989272944,
+    "n_days": 839
+  },
+  "avg_turnover_per_rebal": 0.818204365079365,
+  "portfolio_gated(H4)": {
+    "cagr": -0.01083742384725428,
+    "vol": 0.035127266111554575,
+    "sharpe": -0.292617554195229,
+    "sortino": -0.09333974877146559,
+    "mdd": -0.06817924933419128,
+    "calmar": -0.15895487194546462,
+    "hit": 0.021454112038140644,
+    "n_days": 839
+  }
+}
