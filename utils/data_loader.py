@@ -1233,13 +1233,20 @@ def fetch_leaders_combined(market: str = "KOSPI", top_n: int = 30) -> list[dict]
     finally:
         _ex_main.shutdown(wait=False)
 
-    # 장 시작 전 또는 공휴일: NAVER 빈 결과 → 직전 거래일 캐시로 대체
+    # 장 시작 전·마감 후·공휴일: NAVER 빈 결과 → 직전 거래일 캐시로 대체
     if not vol_list and not rise_list:
         cached = _load_recent_leaders_cache(market)
         if cached:
             return cached
+        hour = today.hour
+        if hour < 9:
+            reason = "장 시작 전 (09:00 이전)"
+        elif hour >= 16:
+            reason = "장 마감 후 (15:30 이후) — 오늘 데이터를 장중에 조회하지 않았습니다"
+        else:
+            reason = "장 중 데이터 없음 (공휴일일 수 있습니다)"
         raise RuntimeError(
-            f"{market} 거래 데이터 없음 (장 시작 전 또는 공휴일) — 이전 캐시도 없습니다. {_NO_CACHE_HINT}"
+            f"{market} 거래 데이터를 가져오지 못했습니다 ({reason}). {_NO_CACHE_HINT}"
         )
 
     vol_rank_map  = {item["code"]: item["rank"] for item in vol_list}
