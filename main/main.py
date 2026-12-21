@@ -7577,6 +7577,15 @@ def leaders_tab() -> rx.Component:
                                     rx.text(rx.cond(h["has_score_b"], h["score_b_str"], "-"), size="2"),
                                     spacing="0",
                                 ),
+                                rx.vstack(
+                                    rx.text("RS(1일)", size="1", color="gray"),
+                                    rx.text(
+                                        h["rs_1d_str"],
+                                        size="2", weight="medium",
+                                        color=rx.cond(h["rs_1d_positive"], "green", "red"),
+                                    ),
+                                    spacing="0",
+                                ),
                                 justify="between", width="100%",
                             ),
                             rx.hstack(
@@ -7611,6 +7620,7 @@ def leaders_tab() -> rx.Component:
                             rx.table.column_header_cell("시가총액"),
                             rx.table.column_header_cell("현재가"),
                             rx.table.column_header_cell("등락률"),
+                            rx.table.column_header_cell("RS(1일)"),
                             rx.table.column_header_cell("연속"),
                             rx.table.column_header_cell("거래량순위"),
                             rx.table.column_header_cell("상승률순위"),
@@ -7631,6 +7641,13 @@ def leaders_tab() -> rx.Component:
                                     rx.text(
                                         h["change_pct_str"],
                                         color=rx.cond(h["change_positive"], "green", "red"),
+                                        weight="medium",
+                                    )
+                                ),
+                                rx.table.cell(
+                                    rx.text(
+                                        h["rs_1d_str"],
+                                        color=rx.cond(h["rs_1d_positive"], "green", "red"),
                                         weight="medium",
                                     )
                                 ),

@@ -1093,6 +1093,28 @@ def fetch_stock_info(query: str, market: str) -> dict:
     return result
 
 
+def _fetch_index_change_pct(market: str) -> float:
+    """NAVER에서 KOSPI/KOSDAQ 지수 당일 등락률(%) 조회. 실패 시 0.0 반환."""
+    code = "KOSPI" if market == "KOSPI" else "KOSDAQ"
+    try:
+        url = f"https://polling.finance.naver.com/api/realtime/domestic/index/{code}"
+        r = requests.get(url, headers=_HEADERS, timeout=5)
+        data = r.json().get("result", {}).get("areas", [{}])[0].get("datas", [{}])[0]
+        chg = float(data.get("changeRate", 0) or 0)
+        return chg
+    except Exception:
+        return 0.0
+
+
+def _fill_rs_defaults(items: list[dict]) -> None:
+    """캐시에서 불러온 항목에 rs_1d 필드가 없으면 기본값으로 채운다."""
+    for item in items:
+        if "rs_1d" not in item:
+            item["rs_1d"] = 0.0
+            item["rs_1d_str"] = "-"
+            item["rs_1d_positive"] = True
+
+
 def fetch_market_leaders(
     mode: str = "volume",
     market: str = "KOSPI",
@@ -1219,6 +1241,7 @@ def fetch_leaders_combined(market: str = "KOSPI", top_n: int = 30) -> list[dict]
         day_name = "토요일" if today.weekday() == 5 else "일요일"
         cached = _load_recent_leaders_cache(market)
         if cached:
+            _fill_rs_defaults(cached)
             return cached
         raise RuntimeError(f"{day_name}입니다 — {market} 이전 거래일 캐시 없음. {_NO_CACHE_HINT}")
 
@@ -1237,6 +1260,7 @@ def fetch_leaders_combined(market: str = "KOSPI", top_n: int = 30) -> list[dict]
     if not vol_list and not rise_list:
         cached = _load_recent_leaders_cache(market)
         if cached:
+            _fill_rs_defaults(cached)
             return cached
         hour = today.hour
         if hour < 9:
@@ -1308,6 +1332,14 @@ def fetch_leaders_combined(market: str = "KOSPI", top_n: int = 30) -> list[dict]
             or item["code"] in etn_codes
             or "ETN" in item.get("name", "").upper()
         )
+
+    # RS_1d = 종목 등락률 − 지수 등락률
+    idx_chg = _fetch_index_change_pct(market)
+    for item in combined:
+        rs = round(item.get("change_pct_val", 0.0) - idx_chg, 2)
+        item["rs_1d"] = rs
+        item["rs_1d_str"] = (f"+{rs:.2f}%" if rs >= 0 else f"{rs:.2f}%")
+        item["rs_1d_positive"] = rs >= 0
 
     combined.sort(key=lambda x: x["score_a"], reverse=True)
     top = combined[:top_n]
