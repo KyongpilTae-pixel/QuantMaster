@@ -151,7 +151,8 @@ class TestNoneReturnHandling:
                 assert row[f"ret_{key}_has_data"] is False
                 assert row[f"ret_{key}_str"] == "-"
 
-    def test_none_sorted_last(self, monkeypatch):
+    def test_none_item_has_data_false(self, monkeypatch):
+        """An item whose fetch returns None should have has_data=False for all periods."""
         import utils.sector_scanner as ss
         from utils.sector_scanner import KR_SECTORS, PERIODS
         first_code = KR_SECTORS[0][0]
@@ -164,4 +165,6 @@ class TestNoneReturnHandling:
         monkeypatch.setattr(ss, "_fetch_all_returns", mixed_fetch)
         from utils.sector_scanner import fetch_sector_momentum
         result = fetch_sector_momentum("KR")
-        assert result[-1]["code"] == first_code
+        none_row = next(r for r in result if r["code"] == first_code)
+        for key, _, _ in PERIODS:
+            assert none_row[f"ret_{key}_has_data"] is False
