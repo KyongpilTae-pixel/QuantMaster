@@ -1109,7 +1109,11 @@ def _fetch_index_change_pct(market: str) -> float:
 
 
 def _fill_rs_defaults(items: list[dict]) -> None:
-    """캐시에서 불러온 항목에 rs_1d 필드가 없으면 기본값으로 채운다."""
+    """Backfill rs_1d fields for cache items written before RS was added.
+
+    Mutates dicts in-place intentionally — only called on cached data that
+    is about to be returned to the caller, never on data being persisted.
+    """
     for item in items:
         if "rs_1d" not in item:
             item["rs_1d"] = 0.0
