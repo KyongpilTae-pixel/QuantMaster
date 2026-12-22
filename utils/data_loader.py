@@ -1094,11 +1094,13 @@ def fetch_stock_info(query: str, market: str) -> dict:
 
 
 def _fetch_index_change_pct(market: str) -> float:
-    """NAVER에서 KOSPI/KOSDAQ 지수 당일 등락률(%) 조회. 실패 시 0.0 반환."""
-    code = "KOSPI" if market == "KOSPI" else "KOSDAQ"
+    """Fetch today's index change rate (%) for KOSPI/KOSDAQ from NAVER. Returns 0.0 on failure."""
+    if market not in ("KOSPI", "KOSDAQ"):
+        return 0.0
     try:
-        url = f"https://polling.finance.naver.com/api/realtime/domestic/index/{code}"
+        url = f"https://polling.finance.naver.com/api/realtime/domestic/index/{market}"
         r = requests.get(url, headers=_HEADERS, timeout=5)
+        r.raise_for_status()
         data = r.json().get("result", {}).get("areas", [{}])[0].get("datas", [{}])[0]
         chg = float(data.get("changeRate", 0) or 0)
         return chg
